@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cenas al Paso JJ</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<style>
+:root{--bg:#f3f1ec;--card:#fffefb;--ink:#1f2a24;--mute:#6b746e;--line:#dcd8cd;--main:#1f5c4a;--mi:#fff;--bad:#a4372b}
+@media (prefers-color-scheme:dark){:root{--bg:#161b18;--card:#202722;--ink:#ecebe5;--mute:#9aa49d;--line:#35403a;--main:#4fa388;--mi:#0e1411;--bad:#e0786b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.w{max-width:900px;margin:auto;padding:12px}
+h1{margin:0;font-size:1.3rem}h2{font-size:1.05rem;margin:16px 0 8px}
+label{display:block;font-size:.8rem;color:var(--mute);margin:6px 0 2px}
+input,select{width:100%;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font-size:1rem}
+button{padding:10px 14px;border:0;border-radius:6px;background:var(--main);color:var(--mi);font-size:.95rem;cursor:pointer}
+button.ghost,button.mini{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.mini{padding:2px 12px;font-size:1.1rem}
+button:disabled,input:disabled,select:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;align-items:end;margin:6px 0}.row>*{flex:1}.row>button{flex:0 0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.card.ab{border-left:4px solid var(--main)}
+.tot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0}
+.it{display:grid;grid-template-columns:1fr auto 80px;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.it small{display:block;color:var(--mute)}.it span:last-child{text-align:right}
+.qty{display:inline-flex;gap:8px;align-items:center}
+.mute{color:var(--mute);font-size:.9rem}.aviso{background:var(--card);border:1px solid var(--bad);border-radius:8px;padding:8px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+#tabs{display:flex;gap:6px;margin:10px 0;overflow-x:auto}
+.tab{background:transparent;color:var(--ink);border:1px solid var(--line)}.tab.on{background:var(--main);color:var(--mi);border-color:var(--main)}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.sum div{border:1px solid var(--line);border-radius:8px;padding:8px}.sum .hl{border:2px solid var(--main)}
+.sum small{display:block;color:var(--mute)}.sum b{font-size:1.2rem}.bad{color:var(--bad)}
+#msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;z-index:50;max-width:90%}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:60;padding:16px}
+[hidden]{display:none!important}.mbox{background:var(--card);border-radius:10px;padding:18px;max-width:380px;width:100%}
+</style>
+</head>
+<body>
+<div class="w">
+ <section id="login" hidden>
+  <h1>Cenas al Paso JJ</h1>
+  <div class="card">
+   <div id="nombreWrap" hidden><label for="lNombre">Tu nombre</label><input id="lNombre"></div>
+   <label for="lUser">Usuario</label><input id="lUser" autocapitalize="none" autocomplete="username">
+   <label for="lPass">Contraseña</label><input id="lPass" type="password" autocomplete="current-password">
+   <div class="row"><button id="lBtn">Entrar</button></div>
+   <button class="ghost" id="lModo" hidden>Primera vez: crear administrador</button>
+  </div>
+ </section>
+ <section id="app" hidden>
+  <div class="top"><h1>Cenas al Paso JJ</h1><span><span class="mute" id="quien"></span> <button class="ghost" id="salir">Salir</button></span></div>
+  <div id="tabs"></div>
+  <div id="view"></div>
+ </section>
+</div>
+<div id="msg" role="alert" hidden></div>
+<div id="modal" hidden><div class="mbox"><p id="mtxt"></p><div class="row"><button class="ghost" id="mno">Cancelar</button><button id="msi">Aceptar</button></div></div></div>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,collection,doc,getDoc,setDoc,addDoc,updateDoc,deleteDoc,onSnapshot,query,where,writeBatch,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// ====== PEGA AQUÍ LA CONFIGURACIÓN DE TU PROYECTO FIREBASE ======
+const cfg={apiKey:"AIzaSyDEelU2jFwTv0iGh0wbvO7oxK4CyuJmvVU",authDomain:"cenas-al-paso-jj.firebaseapp.com",projectId:"cenas-al-paso-jj",appId:"1:655737645725:web:e0ad5aefe154e339dd0274"};
+// =================================================================
+
+const app=initializeApp(cfg),auth=getAuth(app),db=getFirestore(app);
+const auth2=getAuth(initializeApp(cfg,'aux')); // para crear meseros sin cerrar la sesión del admin
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>'S/ '+(Number(n)||0).toFixed(2);
+const fmtS=n=>(n>0.004?'+':n<-0.004?'−':'')+fmt(Math.abs(n));
+const hoy=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const hora=()=>new Date().toTimeString().slice(0,5);
+const mail=u=>u.trim().toLowerCase().replace(/\s+/g,'')+'@cenasjj.app';
+function aviso(t){const m=$('msg');m.textContent=t;m.hidden=false;clearTimeout(aviso.t);aviso.t=setTimeout(()=>{m.hidden=true},4500)}
+function confirmar(t,fn){$('mtxt').textContent=t;$('modal').hidden=false;$('msi').onclick=()=>{$('modal').hidden=true;fn()};$('mno').onclick=()=>{$('modal').hidden=true}}
+const errTxt=e=>({'auth/invalid-credential':'Usuario o contraseña incorrectos.','auth/email-already-in-use':'Ese usuario ya existe.','auth/weak-password':'La contraseña debe tener al menos 6 caracteres.','permission-denied':'No tienes permiso para hacer esto.'}[e.code]||('Error: '+(e.code||e.message)));
+
+const CARTA=[['lomo saltado',12],['pollo saltado',12],['caldo de pollo',10],['chaufa de pollo',10],['mostrito',12],['alitas broaster',12],['mollejas saltadas',12],['mollejas al ajo',12],['tallarin saltado',12]].map(([n,p])=>({nombre:n,precio:p,tipo:'Plato'}))
+ .concat([['chicha',12],['limonada',12],['hit',8],['2 litros',12],['gordita',5],['personal',3],['agua mineral',4],['anis',2],['cafe',2],['manzanilla',2],['te',2]].map(([n,p])=>({nombre:n,precio:p,tipo:'Bebida'})));
+
+let me=null,menu=[],ords=[],dia={},users=[],fecha=hoy(),tab='mesas',subs=[],pend=false,tmr,sel={},creando=false,modoAdmin=false;
+const isAdmin=()=>me&&me.rol==='admin',locked=()=>!!dia.cerrado,tot=o=>o.items.reduce((s,i)=>s+i.precio*i.cant,0);
+const ordRef=id=>doc(db,'ordenes',id),diaRef=()=>doc(db,'dias',fecha);
+
+// ---------- sesión ----------
+getDoc(doc(db,'config','setup')).then(s=>{$('lModo').hidden=s.exists()}).catch(()=>{});
+onAuthStateChanged(auth,async u=>{
+  if(creando)return;
+  if(!u){subs.forEach(f=>f());subs=[];me=null;$('app').hidden=true;$('login').hidden=false;return}
+  try{await entrar(u)}catch(e){aviso(errTxt(e))}
+});
+async function entrar(u){
+  const s=await getDoc(doc(db,'users',u.uid));
+  if(!s.exists()||!s.data().activo){aviso('Tu usuario no está activo. Habla con el administrador.');await signOut(auth);return}
+  me={uid:u.uid,...s.data()};fecha=hoy();tab='mesas';
+  $('login').hidden=true;$('app').hidden=false;suscribir();render();
+}
+const on=(q,fn)=>onSnapshot(q,fn,e=>aviso(errTxt(e)));
+function suscribir(){
+  subs.forEach(f=>f());subs=[];
+  subs.push(on(collection(db,'menu'),s=>{menu=s.docs.map(d=>({id:d.id,...d.data()}));render()}));
+  subs.push(on(query(collection(db,'ordenes'),where('fecha','==',fecha)),s=>{ords=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.hora<b.hora?-1:1);render()}));
+  subs.push(on(diaRef(),s=>{dia=s.exists()?s.data():{};render()}));
+  if(isAdmin())subs.push(on(collection(db,'users'),s=>{users=s.docs.map(d=>({id:d.id,...d.data()}));render()}));
+}
+$('lModo').onclick=()=>{modoAdmin=!modoAdmin;$('nombreWrap').hidden=!modoAdmin;$('lBtn').textContent=modoAdmin?'Crear administrador':'Entrar'};
+$('lBtn').onclick=async()=>{
+  const u=$('lUser').value,p=$('lPass').value;
+  if(!u.trim()||!p)return aviso('Escribe usuario y contraseña.');
+  try{
+    if(modoAdmin){
+      const nombre=$('lNombre').value.trim();if(!nombre)return aviso('Escribe tu nombre.');
+      creando=true;
+      const c=await createUserWithEmailAndPassword(auth,mail(u),p);
+      const b=writeBatch(db);
+      b.set(doc(db,'users',c.user.uid),{nombre,usuario:u.trim().toLowerCase(),rol:'admin',activo:true});
+      b.set(doc(db,'config','setup'),{uid:c.user.uid,creado:serverTimestamp()});
+      await b.commit();creando=false;await entrar(c.user);
+    }else await signInWithEmailAndPassword(auth,mail(u),p);
+  }catch(e){creando=false;aviso(errTxt(e))}
+};
+$('salir').onclick=()=>signOut(auth);
+
+// ---------- vistas ----------
+function render(){
+  if(!me)return;
+  const a=document.activeElement;
+  if(a&&['INPUT','SELECT'].includes(a.tagName)&&$('view').contains(a)){pend=true;return}
+  pend=false;
+  $('quien').textContent=me.nombre+' · '+(isAdmin()?'Admin':'Mesero');
+  const tabs=isAdmin()?[['mesas','Mesas'],['caja','Caja'],['menu','Menú'],['users','Usuarios']]:[['mesas','Mesas']];
+  $('tabs').innerHTML=tabs.map(([k,l])=>`<button class="tab${tab===k?' on':''}" data-tab="${k}">${l}</button>`).join('');
+  $('view').innerHTML={mesas:vMesas,caja:vCaja,menu:vMenu,users:vUsers}[tab]();
+  if(locked()&&(tab==='mesas'||tab==='caja'))$('view').querySelectorAll('button,input,select').forEach(e=>{if(!e.hasAttribute('data-keep')&&e.id!=='fecha')e.disabled=true});
+}
+document.addEventListener('focusout',()=>{clearTimeout(tmr);tmr=setTimeout(()=>{if(pend)render()},700)});
+const fechaInput=()=>isAdmin()?`<label for="fecha">Fecha</label><input type="date" id="fecha" value="${fecha}" data-keep>`:'';
+const opts=oid=>['Plato','Bebida'].map(tp=>{const it=menu.filter(m=>m.tipo===tp);return it.length?`<optgroup label="${tp}s">${it.map(m=>`<option value="${m.id}"${sel[oid]===m.id?' selected':''}>${esc(m.nombre)} — ${fmt(m.precio)}</option>`).join('')}</optgroup>`:''}).join('');
+
+function vMesas(){
+  const ab=ords.filter(o=>o.estado!=='cerrada'),ce=ords.filter(o=>o.estado==='cerrada');
+  let h=fechaInput()+(locked()?'<p class="aviso">El día está cerrado. No se pueden hacer cambios.</p>':'')+
+   `<div class="card"><label for="nMesa">Abrir mesa</label><div class="row"><input id="nMesa" placeholder="Ej. Mesa 4"><button data-act="abrir">Abrir</button></div></div>
+    ${menu.length?'':'<p class="aviso">El menú está vacío. El administrador debe cargarlo en la pestaña Menú.</p>'}<h2>Mesas abiertas (${ab.length})</h2>`;
+  h+=ab.length?ab.map(o=>`<div class="card ab"><div class="tot"><b>${esc(o.mesa)}</b><span class="mute">${o.hora} · ${esc(o.mesero||'')}</span></div>
+   ${o.items.map((i,k)=>`<div class="it"><span>${esc(i.nombre)}<small>${fmt(i.precio)}</small></span><span class="qty"><button class="mini" data-act="q" data-id="${o.id}" data-k="${k}" data-d="-1">−</button><b>${i.cant}</b><button class="mini" data-act="q" data-id="${o.id}" data-k="${k}" data-d="1">+</button></span><span>${fmt(i.precio*i.cant)}</span></div>`).join('')||'<p class="mute">Sin productos todavía.</p>'}
+   <div class="row"><select data-sel="${o.id}" id="s${o.id}">${opts(o.id)}</select><button data-act="add" data-id="${o.id}">Agregar</button></div>
+   <div class="tot"><b>Total ${fmt(tot(o))}</b></div>
+   ${isAdmin()?`<div class="row"><select data-pago="${o.id}">${['Efectivo','Yape/Plin','Tarjeta'].map(m=>`<option${m===o.pago?' selected':''}>${m}</option>`).join('')}</select><button data-act="cerrar" data-id="${o.id}">Cobrar y cerrar</button><button class="ghost" data-act="del" data-id="${o.id}">Eliminar</button></div>`:''}</div>`).join(''):'<p class="mute">No hay mesas abiertas.</p>';
+  if(isAdmin())h+=`<h2>Pedidos cerrados (${ce.length})</h2>`+(ce.map(o=>`<div class="card"><div class="tot"><b>${esc(o.mesa)} · ${o.pago}</b><b>${fmt(tot(o))}</b></div><div class="mute">${o.items.map(i=>`${i.cant} × ${esc(i.nombre)}`).join(', ')}</div><div class="row"><button class="ghost" data-act="reabrir" data-id="${o.id}">Reabrir mesa</button></div></div>`).join('')||'<p class="mute">Aún no hay pedidos cerrados.</p>');
+  return h;
+}
+function tt(){
+  const f=ords.filter(o=>o.estado==='cerrada').flatMap(o=>o.items.map(i=>({...i,pago:o.pago,total:i.precio*i.cant,mesa:o.mesa,hora:o.hora})));
+  const sum=fn=>f.filter(fn).reduce((s,i)=>s+i.total,0),ab=ords.filter(o=>o.estado!=='cerrada');
+  const ventas=sum(()=>true),efectivo=sum(i=>i.pago==='Efectivo'),gastos=(dia.gastos||[]).reduce((s,g)=>s+g.monto,0),ini=+dia.inicial||0,fin=+dia.final||0,esperado=ini+efectivo-gastos;
+  return{f,ventas,efectivo,yape:sum(i=>i.pago==='Yape/Plin'),tarjeta:sum(i=>i.pago==='Tarjeta'),vP:sum(i=>i.tipo==='Plato'),vB:sum(i=>i.tipo==='Bebida'),gastos,ini,fin,esperado,dif:fin-esperado,variacion:fin-ini,ganancia:ventas-gastos,abiertas:ab.length,porCobrar:ab.reduce((s,o)=>s+tot(o),0)};
+}
+function vCaja(){
+  const t=tt(),sinFinal=dia.final===undefined||dia.final==='';
+  return fechaInput()+(locked()?`<p class="aviso"><b>Día cerrado a las ${dia.cerrado.hora}.</b> Reábrelo para corregir.</p>`:'')+
+  `<div class="row"><div><label for="ini">Dinero al inicio del día</label><input id="ini" type="number" min="0" step="0.01" data-campo="inicial" value="${dia.inicial??''}"></div>
+   <div><label for="fin">Dinero contado al final</label><input id="fin" type="number" min="0" step="0.01" data-campo="final" value="${dia.final??''}"></div></div>
+   <h2>Gastos de caja</h2>${(dia.gastos||[]).map((g,k)=>`<div class="tot"><span>${esc(g.desc)}</span><span>${fmt(g.monto)} <button class="mini" data-act="delg" data-k="${k}">✕</button></span></div>`).join('')||'<p class="mute">Sin gastos.</p>'}
+   <div class="row"><input id="gD" placeholder="Descripción"><input id="gM" type="number" min="0" step="0.01" placeholder="Monto" style="max-width:110px"><button data-act="addg">Agregar</button></div>
+   <h2>Resumen</h2><div class="sum">
+   <div class="hl"><small>Variación de caja (final − inicial)</small><b class="${t.variacion<0?'bad':''}">${sinFinal?'—':fmtS(t.variacion)}</b></div>
+   <div class="hl"><small>Ganancia del día (ventas − gastos)</small><b class="${t.ganancia<0?'bad':''}">${fmtS(t.ganancia)}</b></div>
+   <div><small>Total vendido</small><b>${fmt(t.ventas)}</b></div><div><small>Platos</small><b>${fmt(t.vP)}</b></div><div><small>Bebidas</small><b>${fmt(t.vB)}</b></div>
+   <div><small>Efectivo / Yape-Plin / Tarjeta</small><b style="font-size:.95rem">${fmt(t.efectivo)} / ${fmt(t.yape)} / ${fmt(t.tarjeta)}</b></div>
+   <div><small>Gastos</small><b>${fmt(t.gastos)}</b></div><div><small>Efectivo esperado</small><b>${fmt(t.esperado)}</b></div>
+   <div><small>Diferencia (contado − esperado)</small><b class="${t.dif<0?'bad':''}">${sinFinal?'—':fmtS(t.dif)}</b></div>
+   <div><small>Mesas abiertas sin cobrar (${t.abiertas})</small><b>${fmt(t.porCobrar)}</b></div></div>
+   <div class="row">${locked()?'<button class="ghost" data-act="reabrirdia" data-keep>Reabrir día</button>':'<button data-act="cerrardia">Cerrar día</button>'}<button data-act="pdf" data-keep>Descargar PDF</button></div>`;
+}
+function vMenu(){
+  return `<div class="card"><div class="row"><div style="max-width:110px"><label for="mT">Tipo</label><select id="mT"><option>Plato</option><option>Bebida</option></select></div>
+   <div><label for="mN">Nombre</label><input id="mN"></div><div style="max-width:100px"><label for="mP">Precio</label><input id="mP" type="number" min="0" step="0.01"></div><button data-act="addm">Agregar</button></div></div>
+   ${menu.length?'':'<button data-act="seed">Cargar la carta de Cenas al Paso JJ</button>'}
+   ${['Plato','Bebida'].map(tp=>`<h2>${tp}s</h2>`+(menu.filter(m=>m.tipo===tp).map(m=>`<div class="tot"><span>${esc(m.nombre)}</span><span>${fmt(m.precio)} <button class="mini" data-act="delm" data-id="${m.id}">✕</button></span></div>`).join('')||'<p class="mute">Ninguno.</p>')).join('')}`;
+}
+function vUsers(){
+  return `<div class="card"><label for="uN">Nombre del mesero</label><input id="uN"><label for="uU">Usuario</label><input id="uU" autocapitalize="none"><label for="uP">Contraseña (mínimo 6)</label><input id="uP">
+   <div class="row"><button data-act="addu">Crear mesero</button></div></div>
+   ${users.map(u=>`<div class="tot"><span>${esc(u.nombre)} <span class="mute">(${esc(u.usuario)} · ${u.rol}${u.activo?'':' · desactivado'})</span></span>${u.id===me.uid?'':`<button class="ghost" data-act="actu" data-id="${u.id}" data-v="${u.activo?0:1}">${u.activo?'Desactivar':'Activar'}</button>`}</div>`).join('')}`;
+}
+
+// ---------- acciones ----------
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const d=b.dataset,o=ords.find(x=>x.id===d.id);
+  try{
+    if(d.tab){tab=d.tab;render()}
+    else if(d.act==='abrir'){
+      const n=$('nMesa').value.trim();if(!n)return aviso('Escribe la mesa o el cliente.');
+      if(ords.some(x=>x.estado!=='cerrada'&&x.mesa.toLowerCase()===n.toLowerCase()))return aviso('Esa mesa ya está abierta.');
+      await addDoc(collection(db,'ordenes'),{fecha,mesa:n,pago:'Efectivo',hora:hora(),estado:'abierta',items:[],mesero:me.nombre,uid:me.uid});
+    }else if(d.act==='add'){
+      const m=menu.find(x=>x.id===$('s'+o.id).value);if(!m)return aviso('Elige un producto.');
+      const items=o.items.map(i=>({...i})),ex=items.find(i=>i.mid===m.id);
+      ex?ex.cant++:items.push({mid:m.id,nombre:m.nombre,tipo:m.tipo,precio:m.precio,cant:1});
+      sel[o.id]=m.id;await updateDoc(ordRef(o.id),{items});
+    }else if(d.act==='q'){
+      const items=o.items.map(i=>({...i}));items[+d.k].cant+=+d.d;if(items[+d.k].cant<1)items.splice(+d.k,1);
+      await updateDoc(ordRef(o.id),{items});
+    }else if(d.act==='cerrar'){
+      if(!o.items.length)return aviso('Agrega al menos un producto antes de cerrar la mesa.');
+      confirmar(`¿Cerrar ${o.mesa}? Total ${fmt(tot(o))} · ${o.pago}`,()=>updateDoc(ordRef(o.id),{estado:'cerrada',cierre:hora()}).catch(x=>aviso(errTxt(x))));
+    }else if(d.act==='del')confirmar('¿Eliminar el pedido de esta mesa?',()=>deleteDoc(ordRef(o.id)).catch(x=>aviso(errTxt(x))));
+    else if(d.act==='reabrir')await updateDoc(ordRef(o.id),{estado:'abierta'});
+    else if(d.act==='addg'){
+      const de=$('gD').value.trim(),mo=parseFloat($('gM').value);if(!de||!(mo>0))return aviso('Escribe la descripción y un monto mayor a 0.');
+      await setDoc(diaRef(),{gastos:[...(dia.gastos||[]),{desc:de,monto:mo}]},{merge:true});
+    }else if(d.act==='delg')await setDoc(diaRef(),{gastos:(dia.gastos||[]).filter((_,k)=>k!==+d.k)},{merge:true});
+    else if(d.act==='cerrardia'){
+      const t=tt();
+      if(t.abiertas)return aviso(`Hay ${t.abiertas} mesa(s) abierta(s). Ciérralas o elimínalas antes de cerrar el día.`);
+      if(dia.final===undefined||dia.final==='')return aviso('Anota el dinero contado al final del día.');
+      confirmar(`¿Cerrar el día? Efectivo esperado ${fmt(t.esperado)}, contado ${fmt(t.fin)}. Variación de caja ${fmtS(t.variacion)}, ganancia del día ${fmtS(t.ganancia)}.`,()=>setDoc(diaRef(),{cerrado:{hora:hora()}},{merge:true}).catch(x=>aviso(errTxt(x))));
+    }else if(d.act==='reabrirdia')confirmar('¿Reabrir el día para editarlo?',()=>setDoc(diaRef(),{cerrado:null},{merge:true}));
+    else if(d.act==='addm'){
+      const n=$('mN').value.trim(),p=parseFloat($('mP').value);if(!n||isNaN(p)||p<0)return aviso('Escribe el nombre y un precio válido.');
+      await addDoc(collection(db,'menu'),{nombre:n,precio:p,tipo:$('mT').value});
+    }else if(d.act==='delm')await deleteDoc(doc(db,'menu',d.id));
+    else if(d.act==='seed'){const w=writeBatch(db);CARTA.forEach(c=>w.set(doc(collection(db,'menu')),c));await w.commit()}
+    else if(d.act==='addu'){
+      const n=$('uN').value.trim(),u=$('uU').value.trim().toLowerCase(),p=$('uP').value;
+      if(!n||!u||p.length<6)return aviso('Completa nombre, usuario y una contraseña de 6 o más caracteres.');
+      const c=await createUserWithEmailAndPassword(auth2,mail(u),p);
+      await setDoc(doc(db,'users',c.user.uid),{nombre:n,usuario:u,rol:'mesero',activo:true});
+      await signOut(auth2);aviso('Mesero creado: '+u);tab='users';
+      $('uN').value=$('uU').value=$('uP').value='';
+    }else if(d.act==='actu')await updateDoc(doc(db,'users',d.id),{activo:d.v==='1'});
+    else if(d.act==='pdf')pdf();
+  }catch(x){aviso(errTxt(x))}
+});
+document.addEventListener('change',async e=>{
+  const t=e.target;
+  try{
+    if(t.id==='fecha'&&t.value){fecha=t.value;suscribir();render()}
+    else if(t.dataset.pago)await updateDoc(ordRef(t.dataset.pago),{pago:t.value});
+    else if(t.dataset.sel)sel[t.dataset.sel]=t.value;
+    else if(t.dataset.campo)await setDoc(diaRef(),{[t.dataset.campo]:t.value===''?'':parseFloat(t.value)},{merge:true});
+  }catch(x){aviso(errTxt(x))}
+});
+
+// ---------- PDF ----------
+function pdf(){
+  const run=()=>{
+    const {jsPDF}=window.jspdf,d=new jsPDF(),t=tt(),H={fillColor:[31,92,74]};
+    d.setFontSize(16);d.text('Cenas al Paso JJ - Reporte de caja del día',14,16);
+    d.setFontSize(11);d.text('Fecha: '+fecha,14,23);if(dia.cerrado)d.text('Día cerrado a las '+dia.cerrado.hora,14,29);
+    let y=dia.cerrado?34:28;
+    [['Plato','Platos vendidos',t.vP],['Bebida','Bebidas vendidas',t.vB]].forEach(([tp,ti,sub])=>{
+      const ag={};t.f.filter(i=>i.tipo===tp).forEach(i=>{ag[i.nombre]=ag[i.nombre]||{c:0,t:0};ag[i.nombre].c+=i.cant;ag[i.nombre].t+=i.total});
+      const fl=Object.entries(ag).map(([k,v])=>[k,v.c,fmt(v.t)]);
+      d.autoTable({startY:y,head:[[ti,'Cantidad','Total']],body:fl.length?fl:[['Ninguno','','']],foot:[['Subtotal','',fmt(sub)]],headStyles:H,footStyles:{fillColor:[225,225,215],textColor:20},columnStyles:{1:{halign:'right'},2:{halign:'right'}}});
+      y=d.lastAutoTable.finalY+8;
+    });
+    d.autoTable({startY:y,head:[['Hora','Mesa','Producto','Cant.','Total','Pago']],body:t.f.map(i=>[i.hora,i.mesa,i.nombre,i.cant,fmt(i.total),i.pago]),headStyles:H});
+    d.autoTable({startY:d.lastAutoTable.finalY+8,head:[['Gasto de caja','Monto']],body:(dia.gastos||[]).length?dia.gastos.map(g=>[g.desc,fmt(g.monto)]):[['Sin gastos','']],headStyles:H,columnStyles:{1:{halign:'right'}}});
+    d.autoTable({startY:d.lastAutoTable.finalY+8,head:[['Resumen de caja','Monto']],body:[['Dinero al inicio del día',fmt(t.ini)],['Total vendido',fmt(t.ventas)],['  Platos',fmt(t.vP)],['  Bebidas',fmt(t.vB)],['  Efectivo',fmt(t.efectivo)],['  Yape/Plin',fmt(t.yape)],['  Tarjeta',fmt(t.tarjeta)],['Gastos de caja',fmt(t.gastos)],['Efectivo esperado',fmt(t.esperado)],['Efectivo contado al final',fmt(t.fin)],['Diferencia (contado - esperado)',fmt(t.dif)],['Variación de caja (final - inicial)',fmtS(t.variacion)],['GANANCIA DEL DÍA (ventas - gastos)',fmtS(t.ganancia)],...(t.abiertas?[['Mesas abiertas sin cerrar (no incluidas)',fmt(t.porCobrar)]]:[])],headStyles:H,columnStyles:{1:{halign:'right'}}});
+    d.save('reporte-caja-'+fecha+'.pdf');
+  };
+  const t=tt();t.abiertas?confirmar('Hay mesas abiertas que no entran en el reporte. ¿Descargar de todas formas?',run):run();
+}
+</script>
+</body>
+</html>
